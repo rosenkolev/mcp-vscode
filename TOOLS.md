@@ -8,7 +8,9 @@
 - **Output** of tasks, terminals and the debugger is paged with `since` and `max_lines`, and filtered with
   `filter`, a case-insensitive regex. Each reply ends with the `Next since` to pass on.
 - **Waiting**: `wait_for_exit` and `wait_for_pattern` make a call block until done, until a line matches,
-  or until `timeout_seconds`.
+  or until `timeout_seconds`. Without `timeout_seconds`, a call waits at most `mcpVscode.maxWaitSeconds`
+  (default 50) and says to call again; a `timeout_seconds` passed is honored, though clients such as
+  Claude Code may end a call after 60 s.
 - **Saving**: editing tools save the files they change unless `save: false`.
 
 ## Tools

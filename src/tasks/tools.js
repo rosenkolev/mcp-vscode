@@ -25,6 +25,15 @@ function pendingStartNotes(run) {
     : [];
 }
 
+/** A captured run that failed without a line of output says what it ran, which the terminal shows but the output lacks. */
+function silentFailureNotes(run) {
+  return run.captured && run.ended && run.exitCode && !run.read({ maxLines: 1 }).total && run.commandText
+    ? [`It printed nothing. It ran: ${run.commandText} in ${run.cwd}. Run it with run_in_terminal to see more.`]
+    : [];
+}
+
+const runNotes = (run) => [...pendingStartNotes(run), ...silentFailureNotes(run)];
+
 function formatTaskList(entries) {
   if (!entries.length) {
     return 'No tasks found. npm scripts only appear when the "npm.autoDetect" setting is on.';
@@ -81,7 +90,7 @@ function taskTools(runner) {
         required: ['name'],
       },
       handler: async (args) => {
-        return waitAndReport(await runner.run(args.name, args), args, 0, pendingStartNotes);
+        return waitAndReport(await runner.run(args.name, args), args, 0, runNotes);
       },
     },
     {
@@ -105,7 +114,7 @@ function taskTools(runner) {
           return runs.length ? runs.map(describeRun).join('\n') : 'No task runs tracked yet.';
         }
         const run = runner.findRun(args.name, args.folder);
-        return waitAndReport(run, args);
+        return waitAndReport(run, args, undefined, runNotes);
       },
     },
     {

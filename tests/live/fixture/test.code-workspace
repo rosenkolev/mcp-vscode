@@ -33,6 +33,7 @@
         "problemMatcher": []
       },
       { "label": "hello", "type": "shell", "command": "node -e \"console.log('hello task')\"", "problemMatcher": [] },
+      { "label": "quiet-fail", "type": "shell", "command": "node -e \"process.exit(2)\"", "problemMatcher": [] },
       {
         "label": "server",
         "type": "shell",

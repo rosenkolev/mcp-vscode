@@ -15,8 +15,23 @@ module.exports = (live) =>
       await live.client.call('close_task', { name: 'ask' });
     });
 
-    it('lists the tasks of the workspace file', async () => {
-      assert.match(await live.client.ok('list_tasks'), /^ask\nhello\nserver \(background\)/);
+    it('lists the tasks of the workspace file and the npm scripts', async () => {
+      assert.match(
+        await live.client.ok('list_tasks'),
+        /^ask\nhello\nnpm: greet \[b\] - node -e[^\n]*\nnpm: install \[b\][^\n]*\nquiet-fail\nserver \(background\)/,
+      );
+    });
+
+    it('runs an npm script', async () => {
+      const text = await live.client.ok('run_task', { name: 'greet', wait_for_exit: true, timeout_seconds: 60 });
+      assert.match(text, /npm: greet: exited \(exit code 0\)[\s\S]*greet script/);
+    });
+
+    it('says what a task that fails without output ran', async () => {
+      const text = await live.client.ok('run_task', { name: 'quiet-fail', wait_for_exit: true, timeout_seconds: 60 });
+      // PowerShell reports every failed command as exit code 1.
+      assert.match(text, /exited \(exit code (2|1)\)/);
+      assert.match(text, /It printed nothing\. It ran: node -e "process\.exit\(2\)" in \S+/);
     });
 
     it('runs a task and captures its output, then closes its terminal', async () => {

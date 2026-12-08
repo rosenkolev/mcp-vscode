@@ -48,6 +48,8 @@ class CapturedPty {
     const commandText = spec.commandLine ?? [spec.file, ...spec.args].join(' ');
     this.writeEmitter.fire(`\x1b[2m> ${commandText}  (${spec.cwd})\x1b[0m\r\n`);
     this.log.info(`Starting "${run.label}": ${commandText} in ${spec.cwd}`);
+    run.commandText = commandText;
+    run.cwd = spec.cwd;
 
     const options = {
       cwd: spec.cwd,
@@ -84,6 +86,9 @@ class CapturedPty {
       }
       // A process ended by a signal has no exit code; the terminal shows the signal instead.
       const summary = run.stopRequested ? 'Terminated' : `Exited with ${code === null ? `signal ${signal}` : `code ${code}`}`;
+      if (!run.stopRequested && code !== 0) {
+        this.log.warn(`"${run.label}": ${summary.toLowerCase()} after ${run.lineCount} output lines`);
+      }
       this.end(`\r\n\x1b[2m${summary}\x1b[0m\r\n`, run.stopRequested ? 'terminated' : 'exited', code ?? undefined);
     });
   }

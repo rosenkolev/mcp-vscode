@@ -1,0 +1,7 @@
+{
+  "name": "b",
+  "private": true,
+  "scripts": {
+    "greet": "node -e \"console.log('greet script')\""
+  }
+}
