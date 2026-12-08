@@ -81,7 +81,7 @@
           "minimum": 5,
           "maximum": 3600,
           "default": 50,
-          "description": "Longest wait of one tool call (timeout_seconds is capped to it). MCP clients end longer calls, Claude Code after 60 seconds; the tool then says to call again to keep waiting."
+          "description": "Longest wait of a tool call that does not pass timeout_seconds; the tool then says to call again to keep waiting. MCP clients may end longer calls, Claude Code after 60 seconds. A timeout_seconds the agent passes is honored."
         },
         "mcpVscode.disabledTools": {
           "type": "array",

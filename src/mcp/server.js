@@ -200,6 +200,23 @@ class McpHttpServer {
     return disabled.length ? `${this.instructions} The user disabled these tools: ${disabled.join(', ')}.` : this.instructions;
   }
 
+  /** The schema as listed: a timeout_seconds states the current cap of a default wait, and defaults to it. */
+  withWaitCap(inputSchema) {
+    const timeout = inputSchema.properties?.timeout_seconds;
+    const limit = this.maxWaitSeconds();
+    if (!timeout || !Number.isFinite(limit) || timeout.default <= limit) {
+      return inputSchema;
+    }
+    const capped = {
+      ...timeout,
+      default: limit,
+      description:
+        `${timeout.description} Without it, waits ${limit}s (setting mcpVscode.maxWaitSeconds); call again to keep waiting. ` +
+        `A larger value is honored, but clients such as Claude Code may end a call after 60s, and its reply is then lost.`,
+    };
+    return { ...inputSchema, properties: { ...inputSchema.properties, timeout_seconds: capped } };
+  }
+
   async call(method, params) {
     switch (method) {
       case 'initialize':
@@ -218,7 +235,7 @@ class McpHttpServer {
         return {
           tools: [...this.tools.values()]
             .filter(({ name }) => !disabled.has(name))
-            .map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+            .map(({ name, description, inputSchema }) => ({ name, description, inputSchema: this.withWaitCap(inputSchema) })),
         };
       }
       case 'tools/call':
@@ -239,9 +256,10 @@ class McpHttpServer {
     }
     try {
       const parsed = parseArgs(tool.inputSchema, args ?? {});
-      // A wait longer than the client allows a call would end in its timeout error, without the output.
+      // A wait longer than the client allows a call would end in its timeout error, without the output,
+      // so a default wait is capped. A timeout_seconds the caller chose is honored.
       const limit = this.maxWaitSeconds();
-      const capped = parsed.timeout_seconds > limit;
+      const capped = args?.timeout_seconds === undefined && parsed.timeout_seconds > limit;
       if (capped) {
         parsed.timeout_seconds = limit;
       }

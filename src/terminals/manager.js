@@ -9,13 +9,18 @@ const { nextEvent } = require('../shared/async');
 const { resolveWorkspacePath } = require('../workspace/paths');
 
 const SHELL_INTEGRATION_TIMEOUT_MS = 10000;
-const CD_TIMEOUT_MS = 10000;
+const SETUP_TIMEOUT_MS = 10000;
 const INTERRUPT_TIMEOUT_MS = 5000;
 /**
  * Pagers wait for keys no agent presses, e.g. `git diff` in a terminal. PAGER is left alone on Windows,
  * where PowerShell's `help` would run `cat` as Get-Content.
  */
 const NO_PAGER_ENV = process.platform === 'win32' ? { GIT_PAGER: 'cat' } : { GIT_PAGER: 'cat', PAGER: 'cat' };
+/**
+ * PowerShell on Windows decodes the output a program pipes to it with the console's OEM code page, so
+ * UTF-8 reads as "Γ£ô" for "✓". Run first in each PowerShell terminal created here.
+ */
+const POWERSHELL_UTF8 = '[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)';
 const MAX_COMMANDS_PER_TERMINAL = 20;
 const MAX_CLOSED_TERMINALS = 20;
 const NO_SHELL_INTEGRATION =
@@ -41,6 +46,11 @@ async function shellIntegrationOf(terminal) {
     SHELL_INTEGRATION_TIMEOUT_MS,
   );
   return event?.shellIntegration;
+}
+
+/** A PowerShell terminal on Windows, where the console code page is not UTF-8. */
+function isWindowsPowerShell(terminal) {
+  return process.platform === 'win32' && /pwsh|powershell/i.test(terminal.state?.shell ?? vscode.env.shell ?? '');
 }
 
 function isSamePath(a, b) {
@@ -81,10 +91,30 @@ class TerminalManager {
     ];
   }
 
+  /**
+   * The run started here that `execution` belongs to. VS Code links an execution to the run's request by
+   * the command line the shell reports, so a shell that alters the text (Windows PowerShell turns
+   * characters outside its code page into "?") starts a new execution instead; the run still waiting in
+   * the same terminal is its own, as a terminal runs one command at a time.
+   */
+  pendingRunOf(terminal, execution) {
+    const linked = this.pending.get(execution);
+    if (linked) {
+      this.pending.delete(execution);
+      return linked;
+    }
+    for (const [requested, run] of this.pending) {
+      if (run.terminal === terminal) {
+        this.pending.delete(requested);
+        return run;
+      }
+    }
+    return undefined;
+  }
+
   /** Mirrors an execution's output into its run, which ends once the output is drained and the exit code known. */
   async capture(terminal, execution) {
-    const run = this.pending.get(execution) ?? this.record(new TerminalRun(terminal, execution.commandLine.value));
-    this.pending.delete(execution);
+    const run = this.pendingRunOf(terminal, execution) ?? this.record(new TerminalRun(terminal, execution.commandLine.value));
     const exitCode = new Promise((resolve) => this.exits.set(execution, resolve));
     run.setRunning();
     try {
@@ -180,6 +210,22 @@ class TerminalManager {
   }
 
   /**
+   * Runs a step a command needs first, such as a `cd`, and throws when it fails. With `hidden`, the step
+   * stays out of the terminal's history, so read_terminal never returns it.
+   */
+  async prepare(terminal, shellIntegration, command, { hidden = false } = {}) {
+    const step = hidden ? new TerminalRun(terminal, command) : this.execute(terminal, shellIntegration, command);
+    if (hidden) {
+      this.pending.set(shellIntegration.executeCommand(command), step);
+    }
+    const { reason } = await step.waitFor({ timeoutMs: SETUP_TIMEOUT_MS });
+    if (reason === 'timeout' || step.exitCode) {
+      const outcome = reason === 'timeout' ? `did not finish within ${SETUP_TIMEOUT_MS / 1000}s` : `failed with exit code ${step.exitCode}`;
+      throw new Error(`${command} ${outcome}: ${step.lines.join(' ')}`);
+    }
+  }
+
+  /**
    * Runs `command` in the terminal named `name`, created in `cwd` when missing; an existing terminal
    * changes to `cwd` first. The terminal closes `close_delay_seconds` after the command ends, unless
    * `keep_open`. Returns the run, or the reason the command was sent without capture.
@@ -204,6 +250,7 @@ class TerminalManager {
         terminal && directory && !isSamePath(terminal.shellIntegration?.cwd?.fsPath, directory)
           ? `cd "${directory}"`
           : undefined;
+      const created = !terminal;
       terminal ??= vscode.window.createTerminal({ name, cwd: directory, env: NO_PAGER_ENV });
       terminal.show(true);
 
@@ -212,13 +259,11 @@ class TerminalManager {
         [changeDirectory, command].filter(Boolean).forEach((line) => terminal.sendText(line));
         return { reason: NO_SHELL_INTEGRATION };
       }
+      if (created && isWindowsPowerShell(terminal)) {
+        await this.prepare(terminal, shellIntegration, POWERSHELL_UTF8, { hidden: true });
+      }
       if (changeDirectory) {
-        const cd = this.execute(terminal, shellIntegration, changeDirectory);
-        const { reason } = await cd.waitFor({ timeoutMs: CD_TIMEOUT_MS });
-        if (reason === 'timeout' || cd.exitCode) {
-          const outcome = reason === 'timeout' ? `did not finish within ${CD_TIMEOUT_MS / 1000}s` : `failed with exit code ${cd.exitCode}`;
-          throw new Error(`${changeDirectory} ${outcome}: ${cd.lines.join(' ')}`);
-        }
+        await this.prepare(terminal, shellIntegration, changeDirectory);
       }
       const run = this.execute(terminal, shellIntegration, command);
       if (!keep_open) {

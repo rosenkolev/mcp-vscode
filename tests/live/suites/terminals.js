@@ -45,6 +45,32 @@ module.exports = (live) =>
       }
     });
 
+    it('captures a command with characters outside the shell code page', async () => {
+      // Windows PowerShell reports "✖" as "?", so VS Code does not link the execution to the request.
+      const text = await live.client.ok('run_in_terminal', { command: `node -e "console.log('marked', '✖×'.length)"`, terminal: 'T1', keep_open: true, timeout_seconds: 30 });
+      assert.match(text, /exited \(exit code 0\)/);
+      assert.match(text, /marked 2/);
+    });
+
+    it('passes non-ASCII text both ways, plain and piped', async () => {
+      // The command is ASCII, so only the output decoding is under test: Vitest prints ✓ and —.
+      const print = `node -e "console.log('out \\u2713\\u2014')"`;
+      assert.match(await live.client.ok('run_in_terminal', { command: print, terminal: 'T1', keep_open: true }), /^out ✓—$/m);
+      const filter = process.platform === 'win32' ? 'Select-String out' : 'grep out';
+      assert.match(await live.client.ok('run_in_terminal', { command: `${print} | ${filter}`, terminal: 'T1', keep_open: true }), /^out ✓—$/m);
+      // The command itself has non-ASCII text, as in a Select-String pattern.
+      const codes = `node -e "console.log('in', [...process.argv[1]].map((c) => c.codePointAt(0)).join(','))" "✖×"`;
+      assert.match(await live.client.ok('run_in_terminal', { command: codes, terminal: 'T1', keep_open: true }), /^in 10006,215$/m);
+    });
+
+    it('captures a command piped through a filter', async () => {
+      const filter = process.platform === 'win32' ? 'Select-String piped' : 'grep piped';
+      const command = `node -e "console.log('piped'); console.error('other')" 2>&1 | ${filter}`;
+      const text = await live.client.ok('run_in_terminal', { command, terminal: 'T1', keep_open: true, timeout_seconds: 30 });
+      assert.match(text, /exited/);
+      assert.match(text, /^piped$/m);
+    });
+
     it('closes the terminal once the command ends, keeping its output readable', async () => {
       await live.client.ok('run_in_terminal', { command: `node -e "console.log('closing')"`, terminal: 'T3', close_delay_seconds: 3 });
       // It stays open for the delay, so the user can see the result, then closes.
@@ -104,15 +130,23 @@ module.exports = (live) =>
       assert.match(await live.client.fails('read_terminal', { terminal: 'T1' }), /No command captured/);
     });
 
-    it('stops waiting at mcpVscode.maxWaitSeconds and says to call again', async () => {
+    it('waits at most mcpVscode.maxWaitSeconds without timeout_seconds, and lists that cap', async () => {
       await live.writeUserSettings({ 'mcpVscode.maxWaitSeconds': 5 });
       // VS Code reads the changed settings file a moment later.
       await sleep(SETTINGS_RELOAD_MS);
       try {
+        const timeout = (await live.client.tools()).find((tool) => tool.name === 'run_in_terminal').inputSchema.properties.timeout_seconds;
+        assert.equal(timeout.default, 5);
+        assert.match(timeout.description, /Without it, waits 5s \(setting mcpVscode\.maxWaitSeconds\)/);
+
         const sleep = `node -e "setTimeout(() => console.log('woke'), 9000)"`;
-        const text = await live.client.ok('run_in_terminal', { command: sleep, terminal: 'T5', keep_open: true, timeout_seconds: 60 });
+        const text = await live.client.ok('run_in_terminal', { command: sleep, terminal: 'T5', keep_open: true });
         assert.match(text, /timed out after 5s[\s\S]*Stopped waiting at 5s[\s\S]*Call again/);
-        assert.match(await live.client.ok('read_terminal', { terminal: 'T5', wait_for_exit: true, timeout_seconds: 30 }), /woke/);
+        assert.match(await live.client.ok('read_terminal', { terminal: 'T5', wait_for_exit: true }), /woke/);
+        // A timeout_seconds the caller passes is honored over the cap.
+        const waited = await live.client.ok('run_in_terminal', { command: sleep, terminal: 'T5', keep_open: true, timeout_seconds: 30 });
+        assert.match(waited, /exited \(exit code 0\)[\s\S]*woke/);
+        assert.doesNotMatch(waited, /Stopped waiting/);
       } finally {
         await live.writeUserSettings({});
       }

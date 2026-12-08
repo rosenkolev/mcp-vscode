@@ -6,8 +6,8 @@ const { rpcResult, toolResult } = require('./rpc');
 
 const ROOTS_TIMEOUT_MS = 5000;
 const KEEPALIVE_MS = 15000;
-/** Longer than the longest wait a tool accepts (timeout_seconds at most 600). */
-const FORWARD_TIMEOUT_MS = 660000;
+/** Longer than the longest wait a tool accepts (run_tests takes a timeout_seconds of up to 1800). */
+const FORWARD_TIMEOUT_MS = 1860000;
 const MAX_FORWARD_REPLY_BYTES = 16 * 1024 * 1024;
 
 const OUTSIDE_HINT = 'Start the agent from a terminal of the VS Code window it should work in.';

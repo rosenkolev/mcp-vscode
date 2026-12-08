@@ -99,10 +99,15 @@ class McpClient {
     return reply.result !== undefined;
   }
 
+  /** The tools the endpoint lists, with their input schemas. */
+  async tools() {
+    const reply = await this.request('tools/list', {});
+    return reply.result.tools;
+  }
+
   /** Names of the tools the endpoint lists. */
   async toolNames() {
-    const reply = await this.request('tools/list', {});
-    return reply.result.tools.map((tool) => tool.name);
+    return (await this.tools()).map((tool) => tool.name);
   }
 
   /** Instructions sent on initialize. */

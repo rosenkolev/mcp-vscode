@@ -85,6 +85,10 @@ class TaskRun extends Run {
     this.execution = undefined;
     /** Process of a captured run. @type {import('child_process').ChildProcess | undefined} */
     this.child = undefined;
+    /** Command line and directory of a captured run, once its process starts. @type {string | undefined} */
+    this.commandText = undefined;
+    /** @type {string | undefined} */
+    this.cwd = undefined;
   }
 }
 
@@ -117,7 +121,9 @@ class TaskRunner {
         if (!run.captured) {
           run.finish(run.stopRequested ? 'terminated' : 'exited', run.exitCode);
         } else if (run.state === 'starting') {
-          run.finish('failed');
+          const reason = 'VS Code ended the task before its process started; the VS Code window may show why.';
+          this.log.warn(`"${run.label}": ${reason}`);
+          run.fail(reason);
         }
       }),
     ];

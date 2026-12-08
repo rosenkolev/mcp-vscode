@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `mcpVscode.maxWaitSeconds` caps only calls without `timeout_seconds`; a `timeout_seconds` the agent
+  passes is honored. The tool list states the cap and defaults `timeout_seconds` to it.
+
+### Fixed
+
+- `run_in_terminal` with characters outside the shell's code page (e.g. `✖` in Windows PowerShell) no
+  longer stays "starting" with no output.
+- PowerShell terminals on Windows decode piped program output as UTF-8, so `✓` no longer reads as `Γ£ô`.
+- A task that fails without output says the command it ran and where; a task VS Code ends before its
+  process starts says so, instead of ending as "failed" with no reason. Both are logged.
+
 ## 1.3.0
 
 ### Added
