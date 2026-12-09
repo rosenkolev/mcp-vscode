@@ -1,6 +1,6 @@
 # MCP VS Code
 
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
+[![Version](https://img.shields.io/github/v/release/rosenkolev/mcp-vscode?label=version&color=blue)](https://github.com/rosenkolev/mcp-vscode/releases/latest)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%E2%89%A51.101-007ACC?logo=visualstudiocode)
 ![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6E56CF)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
